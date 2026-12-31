@@ -22,7 +22,7 @@ let entry = { team: null, v: '' };   // typing on the laptop for a team (when a 
 
 // ---------------------------------------------------------------- phones
 const net = new HostNet({
-  onAction: (msg, team) => dispatch(msg, team),
+  onAction: (msg, team) => { if (msg.t === 'begin') { if (!game) begin(); } else dispatch(msg, team); },
   onStatus: () => { if (netReady) { draw(); } },
   onController: conn => net._send(conn, E.phoneView(game, conn.team, Date.now())),
 });

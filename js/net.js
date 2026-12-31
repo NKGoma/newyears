@@ -87,18 +87,23 @@ export class HostNet {
   _accept(conn) {
     conn.on('open', () => {
       conn.seen = Date.now();
-      conn.team = null;
       this.conns = this.conns.filter(c => c.open && c !== conn);
       this.conns.push(conn);
       this._refresh();
+      if (conn.team != null) this.onController(conn);   // its hello came before "open"
     });
     conn.on('data', raw => {
       let msg = raw;
       if (typeof raw === 'string') { try { msg = JSON.parse(raw); } catch { return; } }
       if (!msg || typeof msg !== 'object') return;
       conn.seen = Date.now();
-      if (msg.t === 'ping') { this._send(conn, { t: 'pong' }); this._refresh(); return; }
-      if (msg.t === 'hello') { conn.team = msg.team === 1 ? 1 : 0; this._refresh(); this.onController(conn); return; }
+      // Hello and every ping carry the team and get the full screen back, so a lost message repairs itself in 2 seconds.
+      if (msg.t === 'ping' || msg.t === 'hello') {
+        if (msg.team === 0 || msg.team === 1) conn.team = msg.team;
+        this._refresh();
+        if (conn.team != null) this.onController(conn);
+        return;
+      }
       if (conn.team != null) this.onAction(msg, conn.team);
     });
     const drop = () => { this.conns = this.conns.filter(c => c !== conn); this._refresh(); };
@@ -198,7 +203,7 @@ export class PhoneNet {
 
   _watchdog() {
     if (this.status === 'connected') {
-      this.send({ t: 'ping' });
+      this.send({ t: 'ping', team: this.team });
       if (Date.now() - this.lastMsg > 8000) this._retry();
     }
   }

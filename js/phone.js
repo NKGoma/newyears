@@ -42,7 +42,7 @@ function body() {
   if (!s) return wait('Connecting…', `Room ${code}. Keep the big screen open.`);
   if (s.paused) return wait('Paused', 'Look at the big screen.');
   switch (s.phase) {
-    case 'setup': return wait("You're in!", 'The game starts on the big screen.');
+    case 'setup': return `${wait("You're in!", 'Wait until the other team is in too. Then start here or on the laptop.')}${btn('begin', 'Start the game', 'big')}`;
     case 'room': return `${wait('New room', 'Look at the big screen.')}${btn('next', 'Enter the room', 'big')}`;
     case 'ready': return s.mine ? `${wait(esc(s.player), 'Give this phone to them. They answer alone.')}${btn('next', "I'm ready", 'big')}` : wait(`${esc(s.player)}'s turn`, 'Listen well. If they are wrong, you can steal.');
     case 'question': case 'steal':
@@ -96,6 +96,7 @@ document.addEventListener('click', e => {
       team = +d.team;
       history.replaceState(null, '', `?${new URLSearchParams({ ...Object.fromEntries(P), room: code, team: team + 1 })}`);
       connect(); render(); break;
+    case 'begin': send({ t: 'begin' }); break;
     case 'next': send({ t: 'next', from: s.phase }); break;
     case 'answer': send({ t: 'answer', i: +d.i }); break;
     case 'fifty': send({ t: 'fifty' }); break;
@@ -109,5 +110,6 @@ document.addEventListener('click', e => {
 });
 setInterval(() => { if (frozenUntil) { render(); if (Date.now() > frozenUntil) { frozenUntil = 0; render(); } } }, 200);
 
+addEventListener('error', e => { app.textContent = `Something broke: ${e.message}. Please reload this page.`; });
 if (code.length === 4 && team != null) connect();
 render();
