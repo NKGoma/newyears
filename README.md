@@ -41,4 +41,4 @@ All questions are in `js/content.js`. The **first** answer is the correct one; t
 
 ## Notes
 
-Plain HTML, CSS and JavaScript with no build step. The phone connection, sounds and colours come from [spielchen](https://github.com/NKGoma/spielchen). Phones connect through the public PeerJS server, so laptop and phones need internet. Songs are previews from Apple's iTunes search; without them the Music Lock becomes a puzzle.
+Plain HTML, CSS and JavaScript with no build step. The phone connection, sounds and colours come from [spielchen](https://github.com/NKGoma/spielchen). Phones connect through the public PeerJS server, so laptop and phones need internet. Songs are 30-second previews from Apple (links in `js/previews.js`); without them the Music Lock becomes a puzzle.

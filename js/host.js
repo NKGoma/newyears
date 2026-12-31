@@ -431,4 +431,4 @@ if (old && old.s && Date.now() - old.at < 12 * 3600e3) {
 }
 draw();
 setInterval(() => { if (net.code) { const r = load('room', null); if (!r || r.code !== net.code || Date.now() - r.at > 60e3) { save('room', { code: net.code, at: Date.now() }); draw(); } } }, 1000);
-loadSongs().then(s => { songs = s; draw(); });
+loadSongs(s => { if (s.length >= 4) { songs = s; draw(); } }).then(s => { songs = s; draw(); });
