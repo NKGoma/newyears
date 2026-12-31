@@ -1,11 +1,13 @@
 // Game rules. No DOM and no real clock: `now` and `rng` are passed in, so everything here is testable.
-import { QUESTIONS, ROOMS, LOCKS, ORDERS, CIPHER_WORDS, GLYPHS, HUNTS, FOODS, MEMORY } from './content.js';
+import { QUESTIONS, ROOMS, LOCKS, ORDERS, CIPHER_WORDS, GLYPHS, HUNTS, FOODS, MEMORY, EGYPT_FOR } from './content.js';
+import { DRAW_EASY, DRAW_HARD } from './egypt.js';
 
-export const POINTS = { own: 2, steal: 1, lock: 3, vault: 6 };
+export const POINTS = { own: 2, steal: 1, lock: 3, vault: 6, draw: 2, bet: 2 };
 export const FIFTIES = 3;
 export const PAIRS = { short: 1, normal: 2, long: 3 };   // question pairs per room
+export const DRAW_ROOMS = { short: [3], normal: [1, 3, 5], long: [1, 3, 5] };   // rooms with a drawing round
 const SEC = 1000;
-const TIME = { question: 40, little: 60, steal: 20, lock: 180, vault: 240, song: 32, memory: 12, freeze: 10 };
+const TIME = { question: 40, little: 60, steal: 20, lock: 180, vault: 240, song: 32, memory: 12, freeze: 10, draw: 75 };
 
 export const other = t => 1 - t;
 const pick = (a, rng) => a[Math.floor(rng() * a.length)];
@@ -21,7 +23,7 @@ export function vaultCode(date) {
   return '3112' + String(y % 100).padStart(2, '0');
 }
 
-export function newGame({ players, teamNames, length = 'normal', seen = [], songs = [], date = new Date() }, now, rng = Math.random) {
+export function newGame({ players, teamNames, length = 'normal', seen = [], songs = [], family = [], date = new Date() }, now, rng = Math.random) {
   const old = new Set(seen);
   const deck = {};
   for (const p of Object.keys(QUESTIONS)) {
@@ -34,8 +36,11 @@ export function newGame({ players, teamNames, length = 'normal', seen = [], song
   while (digits.join('') === code) digits = shuffle(code.split(''), rng);
   return {
     phase: 'room', players, length, code, digits, deck, songs, seen: [...seen],
-    teams: teamNames.map(name => ({ name, score: 0, fifty: FIFTIES })),
+    teams: teamNames.map(name => ({ name, score: 0, fifty: FIFTIES, bet: true })),
     room: 0, asked: 0, turn: [0, 0], stats: players.map(() => ({ right: 0, asked: 0 })),
+    asks: players.map(() => 0), total: 0, bet: false,
+    family: shuffle(family.filter(f => f.q.trim() && players.some(p => p.name === f.who)), rng),
+    easy: shuffle(DRAW_EASY, rng), hard: shuffle(DRAW_HARD, rng), artists: [0, 0], draw: null, drawn: 0,
     q: null, lock: null, deadline: null, pausedAt: null, last: null,
   };
 }
@@ -51,15 +56,74 @@ export function activePlayer(s) {
 
 function drawQuestion(s, rng) {
   const p = activePlayer(s);
-  const pile = s.deck[p.pack];
+  const base = { out: [], player: p.i, little: p.pack === 'little', team: p.team, wrong: null, fiftyUsed: false, bet: s.bet };
+  s.bet = false;
+  s.total++;
+  // Every third question is about the family, as long as the family wrote enough of them.
+  if (s.total % 3 === 0 && s.family.length) {
+    const f = s.family.pop();
+    const names = [...new Set(s.players.map(x => x.name))].filter(n => n !== f.who);
+    const options = shuffle([f.who, ...shuffle(names, rng).slice(0, 3)], rng);
+    return { ...base, text: f.q, options, correct: options.indexOf(f.who), pack: 'family' };
+  }
+  const pack = s.asks[p.i]++ % 2 ? (EGYPT_FOR[p.pack] || 'egypt') : p.pack;
+  const pile = s.deck[pack];
   const i = pile.pop();
   pile.unshift(i);
-  const id = `${p.pack}${i}`;
+  const id = `${pack}${i}`;
   s.seen = [...s.seen.filter(x => x !== id), id];
-  const [text, ...opts] = QUESTIONS[p.pack][i];
+  const [text, ...opts] = QUESTIONS[pack][i];
   const options = shuffle(opts, rng);
-  return { text, options, correct: options.indexOf(opts[0]), out: [], player: p.i, pack: p.pack, team: p.team, wrong: null, fiftyUsed: false };
+  return { ...base, text, options, correct: options.indexOf(opts[0]), pack };
 }
+
+// ---------------------------------------------------------------- draw it / build it
+function newDrawing(s, rng) {
+  const team = (s.room + s.drawn) % 2;
+  const mates = s.players.map((p, i) => ({ ...p, i })).filter(p => p.team === team);
+  const artist = mates[s.artists[team]++ % mates.length];
+  const pile = artist.pack === 'little' ? s.easy : s.hard;
+  const set = pile.pop();
+  pile.unshift(set);
+  const options = shuffle(set, rng);
+  s.draw = { team, artist: artist.i, options, correct: Math.floor(rng() * options.length), dough: Math.floor(s.room / 2) % 2 === 1, result: null };
+  s.phase = 'drawintro';
+}
+function guess(s, i, now) {
+  const d = s.draw;
+  if (i != null && !d.options[i]) return false;
+  const ok = i === d.correct;
+  if (ok) s.teams[d.team].score += POINTS.draw;
+  d.result = { ok, i };
+  s.last = { type: ok ? 'right' : 'wrong', team: d.team, at: now };
+  s.phase = 'drawdone';
+  s.deadline = null;
+  return true;
+}
+
+// ---------------------------------------------------------------- the kids' hint tasks
+/** Each team's youngest helper: a little kid if there is one, then a kid, then anybody. */
+export function helper(s, t) {
+  const mates = s.players.filter(p => p.team === t);
+  return mates.find(p => p.pack === 'little') || mates.find(p => p.pack === 'kid') || mates[0];
+}
+function newTask(s, t, rng) {
+  let answer, text;
+  if (helper(s, t).pack === 'little') {
+    answer = 4 + Math.floor(rng() * 6);
+    const [a, b] = shuffle(MEMORY, rng);
+    const others = 2 + Math.floor(rng() * 4);
+    text = { q: `How many ${a} can you count?`, pics: shuffle([...Array(answer).fill(a), ...Array(others).fill(b)], rng).join(' ') };
+  } else {
+    const x = 6 + Math.floor(rng() * 4), y = 6 + Math.floor(rng() * 7);
+    answer = x * y;
+    text = { q: `What is ${x} × ${y}?`, pics: '' };
+  }
+  const near = shuffle([-2, -1, 1, 2], rng).slice(0, 3).map(d => answer + d);
+  const options = [answer, ...near].sort((a, b) => a - b).map(String);
+  return { ...text, options, answer: options.indexOf(String(answer)) };
+}
+const canHelp = l => l.input === 'number' || l.input === 'text';
 
 // ---------------------------------------------------------------- locks
 export function makeLock(kind, s, rng) {
@@ -113,10 +177,11 @@ export function makeLock(kind, s, rng) {
   throw new Error('unknown lock ' + kind);
 }
 
-function startLock(s, now) {
+function startLock(s, now, rng) {
   const l = s.lock;
   l.frozen = [0, 0];
   l.start = now;
+  if (canHelp(l)) { l.help = [0, 1].map(t => newTask(s, t, rng)); l.got = [0, 0]; l.helpWait = [0, 0]; }
   s.phase = l.vault ? 'vault' : 'lock';
   if (l.kind === 'memory') s.deadline = now + TIME.memory * SEC;
   else if (l.kind === 'song') s.deadline = now + TIME.song * SEC;
@@ -178,10 +243,11 @@ function answer(s, idx, now) {
   const ok = idx === q.correct;
   if (!steal) s.stats[q.player].asked++;
   if (ok) {
-    s.teams[team].score += steal ? POINTS.steal : POINTS.own;
+    s.teams[team].score += steal ? POINTS.steal : POINTS.own + (q.bet ? POINTS.bet : 0);
     if (!steal) s.stats[q.player].right++;
   } else if (!steal) {
     q.wrong = idx;
+    if (q.bet) s.teams[team].score = Math.max(0, s.teams[team].score - POINTS.bet);
     if (idx != null) q.out.push(idx);
     s.phase = 'steal';
     s.deadline = now + TIME.steal * SEC;
@@ -202,11 +268,18 @@ function advance(s, now, rng) {
     s.asked++;
     s.q = null;
     if (s.asked < perRoom(s)) { s.phase = 'ready'; return true; }
-    s.lock = makeLock(ROOMS[s.room].lock, s, rng);
-    s.phase = 'lockintro';
+    s.drawn = 0;
+    if (DRAW_ROOMS[s.length].includes(s.room)) newDrawing(s, rng); else toLock(s, rng);
     return true;
   }
-  if (s.phase === 'lockintro' || s.phase === 'vaultintro') { startLock(s, now); return true; }
+  if (s.phase === 'drawintro') { s.phase = 'drawpeek'; return true; }
+  if (s.phase === 'drawpeek') { s.phase = 'draw'; s.deadline = now + TIME.draw * SEC; return true; }
+  if (s.phase === 'drawdone') {
+    s.drawn++;
+    if (s.drawn < 2) newDrawing(s, rng); else { s.draw = null; toLock(s, rng); }
+    return true;
+  }
+  if (s.phase === 'lockintro' || s.phase === 'vaultintro') { startLock(s, now, rng); return true; }
   if (s.phase === 'opened') {
     s.asked = 0;
     s.room++;
@@ -216,7 +289,14 @@ function advance(s, now, rng) {
   return false;
 }
 
+function toLock(s, rng) {
+  s.lock = makeLock(ROOMS[s.room].lock, s, rng);
+  s.phase = 'lockintro';
+}
+
 function enterVault(s) {
+  s.draw = null;
+  s.bet = false;
   s.room = ROOMS.length;
   s.q = null;
   s.deadline = null;
@@ -240,10 +320,27 @@ export function act(s, a, team, now, rng = Math.random) {
         if (!may(activeTeam(s))) return false;
         s.q = drawQuestion(s, rng);
         s.phase = 'question';
-        s.deadline = now + (s.q.pack === 'little' ? TIME.little : TIME.question) * SEC;
+        s.deadline = now + (s.q.little ? TIME.little : TIME.question) * SEC;
         return true;
       }
+      if (team != null && (s.phase === 'drawintro' || s.phase === 'drawpeek') && team !== s.draw.team) return false;
       return advance(s, now, rng);
+    case 'bet': {
+      const t = activeTeam(s);
+      if (s.phase !== 'ready' || !may(t) || (!s.bet && !s.teams[t].bet)) return false;
+      s.bet = !s.bet;                       // a second tap takes it back
+      s.teams[t].bet = !s.bet;
+      return true;
+    }
+    case 'guess':
+      return s.phase === 'draw' && may(s.draw.team) ? guess(s, a.i, now) : false;
+    case 'help': {
+      const l = s.lock;
+      if ((s.phase !== 'lock' && s.phase !== 'vault') || team == null || !l.help || l.got[team] >= l.hints.length || l.got[team] >= 2 || now < l.helpWait[team]) return false;
+      if (a.i === l.help[team].answer) l.got[team]++; else l.helpWait[team] = now + 4 * SEC;
+      l.help[team] = newTask(s, team, rng);
+      return true;
+    }
     case 'answer':
       if (s.phase === 'question' && may(s.q.team)) return answer(s, a.i, now);
       if (s.phase === 'steal' && may(other(s.q.team))) return answer(s, a.i, now);
@@ -252,7 +349,7 @@ export function act(s, a, team, now, rng = Math.random) {
       if (s.phase !== 'question' || !may(s.q.team) || s.q.fiftyUsed || !s.teams[s.q.team].fifty) return false;
       s.teams[s.q.team].fifty--;
       s.q.fiftyUsed = true;
-      s.q.out = shuffle([0, 1, 2, 3].filter(i => i !== s.q.correct), rng).slice(0, 2);
+      s.q.out = shuffle(s.q.options.map((_, i) => i).filter(i => i !== s.q.correct), rng).slice(0, 2);
       return true;
     }
     case 'submit': {
@@ -299,6 +396,7 @@ export function act(s, a, team, now, rng = Math.random) {
 export function tick(s, now) {
   if (s.pausedAt != null || s.deadline == null || now < s.deadline) return false;
   if (s.phase === 'question' || s.phase === 'steal') return answer(s, null, now);
+  if (s.phase === 'draw') return guess(s, null, now);
   if (s.phase !== 'lock' && s.phase !== 'vault') return false;
   const l = s.lock;
   if (l.kind === 'memory' && l.stage === 'show') { l.stage = 'solve'; s.deadline = now + TIME.lock * SEC; return true; }
@@ -319,7 +417,7 @@ export function resume(s, now) {
   const d = now - s.pausedAt;
   s.pausedAt = null;
   if (s.deadline != null) s.deadline += d;
-  if (s.lock && s.lock.start) { s.lock.start += d; s.lock.frozen = s.lock.frozen.map(f => f + d); }
+  if (s.lock && s.lock.start) { s.lock.start += d; s.lock.frozen = s.lock.frozen.map(f => f + d); if (s.lock.helpWait) s.lock.helpWait = s.lock.helpWait.map(f => f + d); }
 }
 
 /** What a team's phone may see. Never contains a correct answer that is not already public. */
@@ -327,7 +425,7 @@ export function phoneView(s, team, now) {
   const base = { t: 'state', phase: s ? s.phase : 'setup', team };
   if (!s) return base;
   const v = { ...base, name: s.teams[team].name, rival: s.teams[other(team)].name, score: s.teams[team].score, paused: s.pausedAt != null };
-  if (s.phase === 'ready') { v.mine = activeTeam(s) === team; v.player = activePlayer(s).name; }
+  if (s.phase === 'ready') { v.mine = activeTeam(s) === team; v.player = activePlayer(s).name; v.bet = s.bet; v.canBet = s.bet || s.teams[team].bet; }
   if (['question', 'steal', 'answer'].includes(s.phase)) {
     const q = s.q;
     v.mine = s.phase === 'steal' ? q.team !== team : q.team === team;
@@ -335,8 +433,18 @@ export function phoneView(s, team, now) {
     v.text = q.text;
     v.options = q.options;
     v.out = q.out;
+    v.bet = q.bet;
     v.fifty = s.phase === 'question' && !q.fiftyUsed ? s.teams[team].fifty : 0;
     if (s.phase === 'answer') { v.correct = q.correct; v.result = q.result; }
+  }
+  if (s.phase.startsWith('draw')) {
+    const d = s.draw;
+    v.mine = d.team === team;
+    v.player = s.players[d.artist].name;
+    v.dough = d.dough;
+    if (s.phase === 'drawpeek' && v.mine) v.secret = d.options[d.correct];
+    if (s.phase === 'draw' && v.mine) v.options = d.options;
+    if (s.phase === 'drawdone') { v.secret = d.options[d.correct]; v.ok = d.result.ok; }
   }
   if (s.phase === 'lockintro') v.lock = LOCKS[s.lock.kind].name;
   if (s.phase === 'lock' || s.phase === 'vault') {
@@ -347,6 +455,13 @@ export function phoneView(s, team, now) {
     v.frozenMs = Math.max(0, l.frozen[team] - (s.pausedAt ?? now));
     v.wait = l.stage === 'show' || !!l.reveal;
     v.max = l.kind === 'vault' ? 6 : l.kind === 'order' ? 4 : 3;
+    if (l.help) {
+      const { q, pics, options } = l.help[team];
+      v.hints = l.hints.slice(0, l.got[team]);
+      v.helper = helper(s, team).name;
+      v.help = l.got[team] < Math.min(2, l.hints.length) ? { q, pics, options } : null;
+      v.helpMs = Math.max(0, l.helpWait[team] - (s.pausedAt ?? now));
+    }
     if (l.kind === 'memory' && l.stage !== 'show') v.options = l.options;
     if (l.kind === 'song') { v.options = l.songs[l.at].options; v.tried = l.tried[team]; }
     if (l.kind === 'hunt') { v.items = l.items; v.claim = l.claim; }

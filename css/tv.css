@@ -36,7 +36,7 @@ kbd { font: 700 1em var(--font-display); color: var(--gold); margin-right: .6em;
 .dot::before { content: ''; display: inline-block; width: .9rem; height: .9rem; border-radius: 50%; background: var(--alert); margin-right: .5rem; } .dot.on::before { background: var(--brains); }
 
 .setup { width: 100%; max-width: 112rem; display: grid; grid-template-columns: 1.1fr 1fr 1.1fr; gap: 1.2rem 2.4rem; }
-.title { grid-column: 1 / -1; } .title h1 { font-size: 6rem; } .title p { color: var(--muted); font-size: 1.9rem; }
+.title { grid-column: 1 / -1; } .title h1 { font-size: 5rem; } .title p { color: var(--muted); font-size: 1.9rem; }
 .col { background: var(--surface); border-radius: 2rem; padding: 1.8rem; display: flex; flex-direction: column; gap: .9rem; border-top: .8rem solid var(--t0); } .team1 { border-color: var(--t1); }
 input, select { font: 600 1.5rem var(--font-ui); color: var(--text); background: var(--surface-2); border: 0; border-radius: .9rem; padding: .7rem .9rem; min-width: 0; }
 .tname { font: 800 2.6rem var(--font-display); background: none; padding: 0 .2rem; }
@@ -78,3 +78,5 @@ input, select { font: 600 1.5rem var(--font-ui); color: var(--text); background:
 .card { display: grid; gap: 1.6rem; min-width: 46rem; } .card .row { display: flex; justify-content: space-between; align-items: center; font-size: 2rem; } .stack { display: grid; gap: .8rem; } .qrs { display: flex; justify-content: space-around; } .card .big { justify-self: center; }
 #fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 7; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+.gold, .secret { color: var(--gold); } .fam { font-size: 1.4rem; } .fam small { display: block; margin-top: .2rem; }
+.famcard { width: min(100rem, 94vw); } .famlist { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem 2rem; max-height: 56vh; overflow: auto; padding: .4rem; } .famlist div { display: grid; grid-template-columns: 1fr 10rem; gap: .5rem; }

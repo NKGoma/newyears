@@ -1,6 +1,7 @@
 // The projector: owns the game, draws it, and answers the phones.
 import * as E from './engine.js';
 import { PACKS, ROOMS, LOCKS, FAMILY } from './content.js';
+import { FAMILY_PROMPTS } from './egypt.js';
 import { HostNet } from './net.js';
 import { sfx } from './sfx.js';
 import { loadSongs, play, pauseMusic, stop } from './music.js';
@@ -12,6 +13,9 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem('mil.' + k
 const save = (k, v) => { try { localStorage.setItem('mil.' + k, JSON.stringify(v)); } catch { /* private mode */ } };
 
 let setup = load('setup', { players: FAMILY, teams: ['Team Tuki', 'Team Shido'], length: 'normal' });
+setup.family ??= FAMILY_PROMPTS.map(q => ({ q, who: '' }));
+let familyOpen = false;
+let showWord = false;        // the artist's team has no phone: show the secret on the big screen
 let game = null;
 let songs = null;             // null while loading
 let testing = false;
@@ -69,7 +73,8 @@ function changed() {
   if (game.phase !== lastPhase) {
     lastPhase = game.phase;
     entry = { team: null, v: '' };
-    if (game.phase === 'question' && game.q.pack === 'little') speak(game.q);
+    showWord = false;
+    if (game.phase === 'question' && game.q.little) speak(game.q);
     else hush();
   }
   save('seen', game.seen);
@@ -78,16 +83,17 @@ function changed() {
   draw();
   net.broadcast(t => E.phoneView(game, t, Date.now()));
 }
-function persist() { if (game) save('game', { s: game, at: Date.now() }); }
+function persist() { if (game) save('game2', { s: game, at: Date.now() }); }
 
 function begin() {
   setup.players = setup.players.filter(p => p.name.trim());
   if (![0, 1].every(t => setup.players.some(p => p.team === t))) { alert('Each team needs at least one player.'); return; }
   save('setup', setup);
   testing = false;
+  familyOpen = false;
   stop();
   sfx.unlock();
-  game = E.newGame({ players: setup.players, teamNames: setup.teams, length: setup.length, seen: load('seen', []), songs: songs || [] }, Date.now());
+  game = E.newGame({ players: setup.players, teamNames: setup.teams, length: setup.length, seen: load('seen', []), songs: songs || [], family: setup.family }, Date.now());
   undo = [];
   changed();
 }
@@ -100,7 +106,7 @@ function stepBack() {
 }
 function quit() {
   game = null; undo = []; menu = false; lastPhase = '';
-  try { localStorage.removeItem('mil.game'); } catch { /* ignore */ }
+  try { localStorage.removeItem('mil.game2'); } catch { /* ignore */ }
   stop(); hush(); draw();
   net.broadcast(t => E.phoneView(null, t, 0));
 }
@@ -129,7 +135,7 @@ function speak(q) {
 // ---------------------------------------------------------------- screens
 const btn = (act, label, cls = '', data = '') => `<button class="${cls}" data-act="${act}" ${data}>${label}</button>`;
 const team = t => `<b class="t${t}">${esc(game.teams[t].name)}</b>`;
-const LEN = { short: ['Short', '12 questions, about 40 min'], normal: ['Normal', '24 questions, about 1 hour'], long: ['Long', '36 questions, about 1½ hours'] };
+const LEN = { short: ['Short', '12 questions, about 45 min'], normal: ['Normal', '24 questions, about 1¼ hours'], long: ['Long', '36 questions, about 1¾ hours'] };
 
 function setupHtml() {
   const col = t => `<section class="col team${t}">
@@ -153,10 +159,31 @@ function setupHtml() {
         <li><b>Crack the vault.</b> Every lock hides a digit. The final code = <b>6 points</b>.</li>
       </ol>
       <div class="lens">${Object.entries(LEN).map(([k, v]) => btn('len', `<b>${v[0]}</b><small>${v[1]}</small>`, k === setup.length ? 'on' : '', `data-len="${k}"`)).join('')}</div>
+      ${btn('family', `❤️ Family questions: <b>${familyCount()}</b> ready <small>write who did what</small>`, 'ghost fam')}
       <div class="music">${m} ${songs && songs.length >= 4 ? btn('test', testing ? 'Stop' : 'Test sound', 'ghost') : ''}</div>
       ${btn('begin', 'Start the game', 'big')}
     </section>
     ${col(1)}</div>`;
+}
+
+const familyCount = () => setup.family.filter(f => f.q.trim() && setup.players.some(p => p.name === f.who)).length;
+function familyHtml() {
+  return `<div class="card famcard"><h2>Family questions</h2><p>Pick the right person. Change the text or add your own. Everything stays on this laptop.</p>
+    <div class="famlist">${setup.family.map((f, i) => `<div><input data-fq="${i}" value="${esc(f.q)}" maxlength="90" placeholder="Who…?" aria-label="Question">
+      <select data-fw="${i}" aria-label="Right person"><option value="">Skip</option>${setup.players.map(p => `<option ${p.name === f.who ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>`).join('')}</div>
+    <div class="acts">${btn('fam-add', '+ Add a question', 'ghost')}${btn('family', 'Done', 'big')}</div></div>`;
+}
+const LABEL = { egypt: ['🇪🇬', 'Egypt'], egyptkid: ['🇪🇬', 'Egypt'], egyptlittle: ['🇪🇬', 'Egypt'], family: ['❤️', 'Our family'] };
+const label = p => (LABEL[p] || [PACKS[p].icon, PACKS[p].label]);
+
+function drawHtml() {
+  const d = game.draw, a = esc(game.players[d.artist].name), tn = esc(game.teams[d.team].name);
+  const how = d.dough ? 'Build it with play dough' : 'Draw it on the whiteboard';
+  const icon = d.dough ? '🏺' : '🖍️';
+  if (game.phase === 'drawintro') return `<div class="scene"><div class="door">${icon}</div><p class="kicker">${tn} · ${E.POINTS.draw} points</p><h1 class="t${d.team}">${a}</h1><p>${how}. Your team picks the right answer from four.</p><p class="muted">No talking, no letters, no numbers. The team has one guess.</p>${btn('next', 'Show the secret word', 'big')}</div>`;
+  if (game.phase === 'drawpeek') return `<div class="scene"><div class="door">🤫</div><h1>Only ${a} looks!</h1><p>${showWord ? `The word is <b class="secret">${esc(d.options[d.correct])}</b>` : net.teamOnline(d.team) ? `The secret word is on the phone of ${tn}.` : 'Everybody else: close your eyes.'}</p>${showWord || net.teamOnline(d.team) ? '' : btn('word', 'Show the word here', 'ghost')}${btn('next', 'Start the clock', 'big')}</div>`;
+  if (game.phase === 'draw') return `<div class="q"><div class="head"><span class="chip c${d.team}">${a} ${d.dough ? 'builds' : 'draws'}</span><span>${tn} guesses. Only one guess!</span></div><h2>What is it?</h2><div class="opts">${d.options.map((o, i) => btn('guess', `<kbd>${'ABCD'[i]}</kbd><span>${esc(o)}</span>`, '', `data-i="${i}"`)).join('')}</div></div>`;
+  return `<div class="scene"><div class="door">${d.result.ok ? '🎉' : '🙈'}</div><p class="kicker">${d.result.ok ? `${tn} got it. +${E.POINTS.draw}` : 'No points this time'}</p><h1>${esc(d.options[d.correct])}</h1>${btn('next', 'Next', 'big')}</div>`;
 }
 
 function optionsHtml(q) {
@@ -171,15 +198,15 @@ function questionHtml() {
   const q = game.q, p = game.players[q.player];
   let head, foot = '';
   if (game.phase === 'question') {
-    head = `<span class="chip c${q.team}">${esc(p.name)} answers</span><span>${PACKS[q.pack].icon} ${E.POINTS.own} points</span>`;
+    head = `<span class="chip c${q.team}">${esc(p.name)} answers</span><span>${label(q.pack).join(' ')} · ${q.bet ? `<b class="gold">DOUBLE: +${E.POINTS.own + E.POINTS.bet} or −${E.POINTS.bet}</b>` : `${E.POINTS.own} points`}</span>`;
     if (!q.fiftyUsed && game.teams[q.team].fifty) foot = btn('fifty', `50:50 <small>${game.teams[q.team].fifty} left</small>`, 'ghost');
-    if (q.pack === 'little') foot += btn('speak', '🔊 Read it again', 'ghost');
+    if (q.little) foot += btn('speak', '🔊 Read it again', 'ghost');
   } else if (game.phase === 'steal') {
     const o = E.other(q.team);
     head = `<span class="chip c${o}">Steal! ${esc(game.teams[o].name)}</span><span>Whole team may talk. ${E.POINTS.steal} point</span>`;
   } else {
     const r = q.result;
-    head = r.ok ? `<span class="chip c${r.team}">${r.steal ? `Stolen by ${esc(game.teams[r.team].name)}` : `Correct, ${esc(p.name)}!`}</span><span>+${r.steal ? E.POINTS.steal : E.POINTS.own}</span>`
+    head = r.ok ? `<span class="chip c${r.team}">${r.steal ? `Stolen by ${esc(game.teams[r.team].name)}` : `Correct, ${esc(p.name)}!`}</span><span>+${r.steal ? E.POINTS.steal : E.POINTS.own + (q.bet ? E.POINTS.bet : 0)}</span>`
       : '<span class="chip">Nobody got it</span>';
     foot = btn('next', 'Next', 'big');
   }
@@ -245,17 +272,19 @@ function screenHtml() {
     case 'room': return `<div class="scene"><div class="door">${r.icon}</div><p class="kicker">Room ${game.room + 1} of ${ROOMS.length}</p><h1>${esc(r.name)}</h1><p>${esc(r.line)}</p><p class="muted">${E.perRoom(game)} questions, then the lock.</p>${btn('next', 'Enter the room', 'big')}</div>`;
     case 'ready': {
       const p = E.activePlayer(game);
-      return `<div class="scene"><p class="kicker">Question ${game.asked + 1} of ${E.perRoom(game)}</p><h1 class="t${p.team}">${esc(p.name)}</h1><p>${PACKS[p.pack].icon} ${PACKS[p.pack].label}</p><p class="muted">Take the phone of ${esc(game.teams[p.team].name)}. You answer alone.</p>${btn('next', "I'm ready", 'big')}</div>`;
+      return `<div class="scene"><p class="kicker">Question ${game.asked + 1} of ${E.perRoom(game)}</p><h1 class="t${p.team}">${esc(p.name)}</h1><p>${PACKS[p.pack].icon} ${PACKS[p.pack].label}</p><p class="muted">Take the phone of ${esc(game.teams[p.team].name)}. You answer alone.</p>${game.bet || game.teams[p.team].bet ? btn('bet', game.bet ? `✓ Double is on: +${E.POINTS.own + E.POINTS.bet} or −${E.POINTS.bet}` : 'Double it! <small>once per game</small>', game.bet ? 'ok' : 'ghost') : ''}${btn('next', "I'm ready", 'big')}</div>`;
     }
+    case 'drawintro': case 'drawpeek': case 'draw': case 'drawdone': return drawHtml();
     case 'question': case 'steal': case 'answer': return questionHtml();
-    case 'lockintro': { const l = LOCKS[game.lock.kind]; return `<div class="scene"><div class="door">🔒</div><p class="kicker">Both teams at once · ${E.POINTS.lock} points</p><h1>${l.name}</h1><p>${l.how}</p><p class="muted">Wrong answers freeze your team for 10 seconds.</p>${btn('next', 'Go!', 'big')}</div>`; }
-    case 'vaultintro': return `<div class="scene"><div class="door">🏦</div><p class="kicker">The last lock · ${E.POINTS.vault} points</p><h1>The Vault</h1><p>You have six digits. They are in the wrong order.</p><p class="muted">First team to type the right code opens midnight. A wrong code freezes you for 10 seconds.</p>${btn('next', 'Go!', 'big')}</div>`;
+    case 'lockintro': { const l = LOCKS[game.lock.kind]; return `<div class="scene"><div class="door">🔒</div><p class="kicker">Both teams at once · ${E.POINTS.lock} points</p><h1>${l.name}</h1><p>${l.how}</p><p class="muted">Wrong answers freeze your team for 10 seconds.${kids()}</p>${btn('next', 'Go!', 'big')}</div>`; }
+    case 'vaultintro': return `<div class="scene"><div class="door">🏦</div><p class="kicker">The last lock · ${E.POINTS.vault} points</p><h1>The Vault</h1><p>You have six digits. They are in the wrong order.</p><p class="muted">First team to type the right code opens midnight. A wrong code freezes you for 10 seconds.${kids()}</p>${btn('next', 'Go!', 'big')}</div>`;
     case 'lock': case 'vault': return lockHtml();
     case 'opened': { const w = game.lock.winner; const a = solution(game.lock); return `<div class="scene"><p class="kicker">${w == null ? 'Time is up. The door opens anyway.' : `${team(w)} opened the lock. +${E.POINTS.lock}`}</p><div class="digit">${game.digits[game.room]}</div><p>You found digit ${game.room + 1} of 6.</p>${a ? `<p class="muted">The answer was ${esc(a)}</p>` : ''}${btn('next', game.room === ROOMS.length - 1 ? 'To the vault' : 'Next room', 'big')}</div>`; }
     case 'end': return endHtml();
   }
   return '';
 }
+const kids = () => (['number', 'text'].includes(game.lock.input) ? `<br>🧸 ${esc(E.helper(game, 0).name)} and ${esc(E.helper(game, 1).name)} can win hints on the phone.` : '');
 const solution = l => (l.kind === 'memory' ? l.options[l.answer] : l.answer);
 
 function topHtml() {
@@ -270,7 +299,7 @@ function footHtml() {
   return `<span>${code}</span>${dots}<span id="clock"></span><span class="grow"></span>${game ? btn('pause', 'Pause (P)', 'mini') : ''}${btn('mute', sfx.isMuted() ? 'Sound off' : 'Sound on', 'mini')}${btn('full', 'Fullscreen (F)', 'mini')}${game ? btn('menu', 'Menu (M)', 'mini') : ''}`;
 }
 function overlayHtml() {
-  if (!game) return '';
+  if (!game) return familyOpen ? familyHtml() : '';
   if (menu) return `<div class="card"><h2>Menu</h2>
     ${[0, 1].map(t => `<div class="row">${team(t)}<span>${btn('score', '−1', 'mini', `data-team="${t}" data-by="-1"`)} ${game.teams[t].score} ${btn('score', '+1', 'mini', `data-team="${t}" data-by="1"`)}</span></div>`).join('')}
     <div class="qrs">${[0, 1].map(t => `<div><div class="qr">${qr(phoneUrl(t))}</div>${team(t)}</div>`).join('')}</div>
@@ -292,7 +321,7 @@ function draw() {
   put($('#top'), topHtml());
   put($('#foot'), footHtml());
   const o = overlayHtml();
-  put($('#pause'), o);
+  if (!typingNow) put($('#pause'), o);
   $('#pause').hidden = !o;
   clock();
 }
@@ -351,6 +380,11 @@ const ACTS = {
   begin, quit() { if (game.phase !== 'end' && !quitArmed) { quitArmed = true; draw(); return; } quitArmed = false; quit(); },
   next: () => dispatch({ t: 'next' }),
   answer: d => dispatch({ t: 'answer', i: +d.i }),
+  bet: () => dispatch({ t: 'bet' }),
+  guess: d => dispatch({ t: 'guess', i: +d.i }),
+  word() { showWord = true; draw(); },
+  family() { familyOpen = !familyOpen; draw(); },
+  'fam-add'() { setup.family.push({ q: '', who: '' }); draw(); const all = document.querySelectorAll('[data-fq]'); all[all.length - 1].focus(); },
   fifty: () => dispatch({ t: 'fifty' }),
   speak: () => speak(game.q),
   buzz(d) { entry = { team: +d.team, v: '' }; draw(); },
@@ -387,7 +421,9 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const d = e.target.dataset;
   if (d.tname != null) setup.teams[+d.tname] = e.target.value || `Team ${+d.tname + 1}`;
-  if (d.pname != null) setup.players[+d.pname].name = e.target.value;
+  if (d.pname != null) { const p = setup.players[+d.pname]; setup.family.forEach(f => { if (f.who && f.who === p.name) f.who = e.target.value; }); p.name = e.target.value; }
+  if (d.fq != null) setup.family[+d.fq].q = e.target.value;
+  if (d.fw != null) setup.family[+d.fw].who = e.target.value;
   if (d.pack != null) setup.players[+d.pack].pack = e.target.value;
   save('setup', setup);
 });
@@ -413,7 +449,7 @@ document.addEventListener('keydown', e => {
   if (/^u$/i.test(k)) return ACTS.undo();
   if (k === ' ' || k === 'Enter') { e.preventDefault(); if (e.repeat) return; return game.pausedAt != null ? ACTS.pause() : ACTS.next(); }
   const i = 'abcd'.indexOf(k.toLowerCase());
-  if (k.length === 1 && i >= 0) return ACTS.answer({ i });
+  if (k.length === 1 && i >= 0) return game.phase === 'draw' ? ACTS.guess({ i }) : ACTS.answer({ i });
   if ((k === '1' || k === '2') && (game.phase === 'lock' || game.phase === 'vault')) {
     const l = game.lock;
     if (l.kind === 'hunt') ACTS.claim({ team: +k - 1 });
@@ -422,7 +458,7 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------------------------------------------------------------- start
-const old = load('game', null);
+const old = load('game2', null);
 if (old && old.s && Date.now() - old.at < 12 * 3600e3) {
   game = old.s;
   if (game.pausedAt == null && game.phase !== 'end') game.pausedAt = old.at;   // continue where the page was closed

@@ -20,3 +20,4 @@ kbd { font: 700 1em var(--font-display); color: var(--words); margin-right: 14px
 .pad.text > div { gap: 5px; } .pad.text button { font-size: 21px; min-height: 58px; border-radius: 10px; } .pad.text .fn { flex: 1.6; }
 #code { font: 800 44px var(--font-display); text-align: center; width: 220px; background: var(--surface-2); color: var(--text); border: 0; border-radius: 16px; padding: 10px; text-transform: uppercase; user-select: text; -webkit-user-select: text; } #code::placeholder { color: var(--line); }
 .two { display: flex; gap: 12px; } .two .c0 { background: var(--act); } .two .c1 { background: var(--draw); color: #0F1115; }
+.hint { color: var(--words); font-weight: 600; font-size: 19px; } .pics { font-size: 36px; line-height: 1.35; text-align: center; }

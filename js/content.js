@@ -9,7 +9,15 @@ export const PACKS = {
   life:    { label: 'Law, films & life', icon: '⚖️' },
 };
 
+import { EGYPT, EGYPT_KID, EGYPT_LITTLE } from './egypt.js';
+
+// Every second question of a player comes from the Egyptian set for their age.
+export const EGYPT_FOR = { little: 'egyptlittle', kid: 'egyptkid' };   // everybody else: 'egypt'
+
 export const QUESTIONS = {
+  egypt: EGYPT,
+  egyptkid: EGYPT_KID,
+  egyptlittle: EGYPT_LITTLE,
   little: [
     ['How many legs does a spider have? 🕷️', '8', '6', '4', '10'],
     ['What do bees make? 🐝', '🍯 Honey', '🥛 Milk', '🧀 Cheese', '🍫 Chocolate'],

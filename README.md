@@ -6,10 +6,11 @@ A New Year's Eve trivia escape game for two teams, one projector and one phone p
 
 1. **Answer.** Players take turns. Each player gets questions made for them. Right = 2 points.
 2. **Steal.** Wrong or too slow? The other team may talk it over and take 1 point.
-3. **Open the lock.** After the questions, both teams race to open the room's lock. First = 3 points. A wrong answer freezes your team for 10 seconds.
-4. **Crack the vault.** Each of the six locks gives one digit. Put the six digits in the right order first = 6 points.
+3. **Draw it or build it.** In some rooms one player draws a secret word on the whiteboard or makes it with play dough. The team has one guess. Right = 2 points.
+4. **Open the lock.** Then both teams race to open the room's lock. First = 3 points. A wrong answer freezes your team for 10 seconds.
+5. **Crack the vault.** Each of the six locks gives one digit. Put the six digits in the right order first = 6 points.
 
-Each team also has three 50:50 helps. Most points wins.
+Each team also has three 50:50 helps and one **Double it** (+4 or −2). In the code locks, the kids can win hints on the phone. Every third question is about the family, if you filled in **Family questions** on the first screen (they stay on the laptop). Most points wins.
 
 ## Play
 
@@ -37,7 +38,7 @@ GitHub → Settings → Pages → Deploy from a branch → choose the branch and
 
 ## Change questions
 
-All questions are in `js/content.js`. The **first** answer is the correct one; the game shuffles them. Run `npm test` after a change.
+All questions are in `js/content.js` and `js/egypt.js`. The **first** answer is the correct one; the game shuffles them. Run `npm test` after a change.
 
 ## Notes
 
